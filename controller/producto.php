@@ -1,61 +1,174 @@
+
 <?php
+
+session_start();
+
+if (!isset($_SESSION["usu_id"])) {
+    http_response_code(401);
+    header("Content-Type: application/json; charset=utf-8");
+    echo json_encode([
+        "success" => false,
+        "message" => "Debés iniciar sesión."
+    ]);
+    exit;
+}
 
 require_once("../config/conexion.php");
 require_once("../model/Producto.php");
 
+header("Content-Type: application/json; charset=utf-8");
+
 $producto = new Producto();
 
-switch ($_GET["op"]) {
+try {
 
-    case "listar":
-        $datos = $producto->get_producto();
+    $op = $_GET["op"] ?? "";
 
-        $data = Array();
+    switch ($op) {
 
-        foreach($datos as $row){
-            $sub_array = array();
+        // LISTAR PRODUCTOS
+        case "listar":
 
-            $sub_array[] = $row["prod_nom"];
-            $sub_array[] = '<button type="button" onClick="editar('.$row["prod_id"].');" id="'.$row["prod_id"].'" class="btn btn-outline-primary btn-icon"><div class="fa fa-edit"></div></button>';
-            $sub_array[] = '<button type="button" onClick="eliminar('.$row["prod_id"].');" id="'.$row["prod_id"].'" class="btn btn-outline-danger btn-icon"><div class="fa fa-trash"></div></button>';
+            $datos = $producto->get_producto();
+            $data = [];
 
-            $data[] = $sub_array;
-        }
+            foreach ($datos as $row) {
 
-        $results = array(
-            "sEcho" => 1,
-            "iTotalRecords" => count($data),
-            "iTotalDisplayRecords" => count($data),
-            "aaData" => $data
-        );
+                $id = (int) $row["prod_id"];
 
-        echo json_encode($results);
+                $sub_array = [];
 
-    break;
+                $sub_array[] = htmlspecialchars(
+                    $row["prod_nom"],
+                    ENT_QUOTES,
+                    "UTF-8"
+                );
 
-    case "guardaryeditar":
-        $datos=$producto->get_producto_x_id($_POST["prod_id"]);
-        if(empty($_POST["prod_id"])){
-            if(is_array($datos)==true and count($datos)==0){
-                $producto->insert_product($_POST["prod_nom"]);
+                $sub_array[] = '
+                    <button type="button"
+                        onclick="editar('.$id.')"
+                        class="btn btn-outline-primary btn-icon">
+                        <i class="fa fa-edit"></i>
+                    </button>';
+
+                $sub_array[] = '
+                    <button type="button"
+                        onclick="eliminar('.$id.')"
+                        class="btn btn-outline-danger btn-icon">
+                        <i class="fa fa-trash"></i>
+                    </button>';
+
+                $data[] = $sub_array;
             }
-        }else{
-            $producto->update_product($_POST["prod_id"],$_POST["prod_nom"]);
-        }
-        break;
 
-    case "mostrar":
-        $datos=$producto->get_producto_x_id($_POST["prod_id"]);
-        if(is_array($datos)==true and count($datos)>0){
-            foreach($datos as $row){
-                $output["prod_id"] = $row["prod_id"];
-                $output["prod_nom"] = $row["prod_nom"];
+            echo json_encode([
+                "sEcho" => 1,
+                "iTotalRecords" => count($data),
+                "iTotalDisplayRecords" => count($data),
+                "aaData" => $data
+            ]);
+
+            break;
+
+
+        // REGISTRAR O ACTUALIZAR
+        case "guardaryeditar":
+
+            $prod_nom = trim($_POST["prod_nom"] ?? "");
+            $prod_id = $_POST["prod_id"] ?? "";
+
+            if ($prod_nom === "") {
+                echo json_encode([
+                    "success" => false,
+                    "message" => "El nombre del producto es obligatorio."
+                ]);
+                break;
             }
-        }
-        break;
 
-    case "eliminar":
-        $producto->delete_producto($_POST["prod_id"]);
-        break;
+            if (mb_strlen($prod_nom) > 150) {
+                echo json_encode([
+                    "success" => false,
+                    "message" => "El nombre no puede superar los 150 caracteres."
+                ]);
+                break;
+            }
+
+            if ($prod_id === "") {
+
+                $resultado = $producto->insert_producto($prod_nom);
+
+                $mensaje = "Producto registrado correctamente.";
+
+            } else {
+
+                $resultado = $producto->update_producto(
+                    (int) $prod_id,
+                    $prod_nom
+                );
+
+                $mensaje = "Producto actualizado correctamente.";
+            }
+
+            echo json_encode([
+                "success" => (bool) $resultado,
+                "message" => $resultado
+                    ? $mensaje
+                    : "No se pudo guardar el producto."
+            ]);
+
+            break;
+
+
+        // MOSTRAR UN PRODUCTO
+        case "mostrar":
+
+            $prod_id = (int) ($_POST["prod_id"] ?? 0);
+
+            $datos = $producto->get_producto_x_id($prod_id);
+
+            echo json_encode($datos ?: []);
+
+            break;
+
+
+        // ELIMINAR PRODUCTO
+        case "eliminar":
+
+            $prod_id = (int) ($_POST["prod_id"] ?? 0);
+
+            $resultado = $producto->delete_producto($prod_id);
+
+            echo json_encode([
+                "success" => (bool) $resultado,
+                "message" => $resultado
+                    ? "Producto eliminado correctamente."
+                    : "No se pudo eliminar el producto."
+            ]);
+
+            break;
+
+
+        default:
+
+            http_response_code(400);
+
+            echo json_encode([
+                "success" => false,
+                "message" => "Operación no válida."
+            ]);
+
+            break;
     }
+
+} catch (Throwable $e) {
+
+    error_log($e->getMessage());
+
+    http_response_code(500);
+
+    echo json_encode([
+        "success" => false,
+        "message" => "Ocurrió un error al procesar la operación."
+    ]);
+}
 ?>

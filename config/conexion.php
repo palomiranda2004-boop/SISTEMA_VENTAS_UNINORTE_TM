@@ -1,41 +1,39 @@
+
 <?php
 
-// Clase encargada de realizar la conexión con la base de datos
 class Conectar
 {
-    // Variable que almacenará la conexión PDO
     protected $dbh;
 
-    // Método para establecer la conexión
-    protected function Conexion()
+    public function conexion()
     {
         try {
-            // Crea una nueva conexión con MySQL mediante PDO
+            $host = "localhost";
+            $dbname = "ventas";
+            $user = "root";
+            $password = "";
+
             $this->dbh = new PDO(
-                "mysql:host=localhost;dbname=ventas",
-                "root",
-                ""
+                "mysql:host=$host;dbname=$dbname;charset=utf8mb4",
+                $user,
+                $password,
+                [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                    PDO::ATTR_EMULATE_PREPARES => false
+                ]
             );
 
-            // Retorna la conexión establecida
             return $this->dbh;
 
-        } catch (Exception $e) {
-
-            // Muestra el mensaje si ocurre un error de conexión
-            print "Error BD: " . $e->getMessage() . "<br/>";
-
-            // Detiene la ejecución del programa
-            die();
+        } catch (PDOException $e) {
+            die("Error de conexión a la base de datos: " . $e->getMessage());
         }
     }
 
-    // Método para configurar la codificación de caracteres
     public function set_names()
     {
-        // Establece la codificación UTF-8 para la conexión
-        return $this->dbh->query("SET NAMES 'utf8'");
+        return $this->dbh->exec("SET NAMES utf8mb4");
     }
 }
-
 ?>
