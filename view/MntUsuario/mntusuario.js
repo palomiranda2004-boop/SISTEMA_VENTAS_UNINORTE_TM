@@ -1,165 +1,199 @@
+var tabla;
+var idParaEliminar = null;
 
-const urlUsuario = "../../controller/usuario.php";
+$(document).ready(function () {
 
-document.addEventListener("DOMContentLoaded", function () {
-    cargarUsuarios();
+    // Listado de usuarios activos (los datos vienen de controller/usuario.php?op=listar)
+    tabla = $('#usuario_data').DataTable({
 
-    document.getElementById("buscarUsuario").addEventListener("input", buscarUsuarios);
-    document.getElementById("formUsuario").addEventListener("submit", guardarUsuario);
-    document.getElementById("btnCancelar").addEventListener("click", limpiarFormulario);
+        "processing": true,
+        "dom": 'frtip', // f = buscador (filtra mientras se escribe), r = procesando, t = tabla, i = info, p = paginación
+
+        "ajax": {
+            url: '../../controller/usuario.php?op=listar',
+            type: "get",
+            dataType: "json",
+            error: function (e) {
+                console.log(e.responseText);
+            }
+        },
+
+        "destroy": true,
+        "responsive": true,
+        "info": true,
+        "pageLength": 10,
+
+        "order": [[0, "asc"]],
+
+        // El buscador solo mira Nombre (col. 1) y Usuario/Sesión (col. 2)
+        "columnDefs": [
+            { "targets": [0, 3, 4, 5, 6], "searchable": false },
+            { "targets": [3, 4, 5, 6], "orderable": false }
+        ],
+
+        "language": DT_IDIOMA_ES
+    });
+
+    $('#usuario_data_filter input').attr('placeholder', 'Ingrese nombre o sesión...');
+
+    // Guardar (registrar o actualizar)
+    $("#usuario_form").on("submit", function (e) {
+        guardaryeditar(e);
+    });
+
+    // Mostrar / ocultar contraseña
+    $("#btnVerClave").on("click", function () {
+        var campo = $("#usu_clave");
+        var visible = campo.attr("type") === "text";
+
+        campo.attr("type", visible ? "password" : "text");
+        $(this).find("i").toggleClass("fa-eye", visible).toggleClass("fa-eye-slash", !visible);
+    });
+
+    // Confirmación de eliminación
+    $("#btnConfirmarEliminar").on("click", function () {
+        confirmarEliminar();
+    });
 });
 
-async function cargarUsuarios() {
-     const tabla = document.getElementById("tablaUsuarios");
+// Botón "Nuevo Registro"
+$(document).on("click", "#btnNuevo", function () {
+    $("#mdltitulo").text("Nuevo Registro");
+    $("#usuario_form")[0].reset();
+    $("#usu_id").val("");
 
-    try {
-        const respuesta = await fetch(urlUsuario + "?op=listar");
-        const datos = await respuesta.json();
+    // Al registrar, la contraseña es obligatoria
+    $("#lblClave").html('Contraseña: <span class="tx-danger">*</span>');
+    $("#usu_clave").attr("placeholder", "Ingrese la contraseña");
 
-        tabla.innerHTML = "";
+    prepararModal();
+    $("#modalmantenimiento").modal("show");
+});
 
-        if (!datos.aaData || datos.aaData.length === 0) {
-            tabla.innerHTML = '<tr><td colspan="6">No hay usuarios registrados.</td></tr>';
+// Botón "Editar" de la tabla: carga los datos del usuario en el formulario
+function editar(usu_id) {
+    $.post("../../controller/usuario.php?op=mostrar", { usu_id: usu_id }, function (resp) {
+
+        if (resp.status !== "ok") {
+            mostrarAlerta("danger", resp.msg);
             return;
         }
 
-        datos.aaData.forEach(function (fila) {
-            const tr = document.createElement("tr");
+        $("#mdltitulo").text("Editar Usuario");
+        $("#usuario_form")[0].reset();
 
-            // Columnas de texto
-            for (let i = 0; i < 4; i++) {
-                const td = document.createElement("td");
-                td.textContent = fila[i] ?? "";
-                tr.appendChild(td);
-            }
+        $("#usu_id").val(resp.usu_id);
+        $("#usu_nom").val(resp.usu_nom);
+        $("#usu_sesion").val(resp.usu_sesion);
 
-            // Columna Estado
-            const tdEstado = document.createElement("td");
-            tdEstado.innerHTML = fila[4] ?? "";
-            tr.appendChild(tdEstado);
+        // La contraseña guardada nunca se muestra; si se deja vacía, no se cambia
+        $("#lblClave").text("Nueva Contraseña:");
+        $("#usu_clave").val("").attr("placeholder", "Deje en blanco si no desea cambiar");
 
-            // Columna Acciones
-            const tdAcciones = document.createElement("td");
-            tdAcciones.innerHTML = fila[5] ?? "";
-            tr.appendChild(tdAcciones);
+        prepararModal();
+        $("#modalmantenimiento").modal("show");
 
-            tabla.appendChild(tr);
-        });
-
-    } catch (error) {
-        console.error(error);
-        tabla.innerHTML = '<tr><td colspan="6">Error al cargar usuarios.</td></tr>';
-    }
+    }, "json").fail(errorDeComunicacion);
 }
 
-async function guardarUsuario(evento) {
-    evento.preventDefault();
+// Registrar o actualizar
+function guardaryeditar(e) {
+    e.preventDefault();
 
-    const formulario = document.getElementById("formUsuario");
-    const datos = new FormData(formulario);
+    var usu_id = $("#usu_id").val();
+    var usu_nom = $.trim($("#usu_nom").val());
+    var usu_sesion = $.trim($("#usu_sesion").val());
+    var usu_clave = $("#usu_clave").val();
 
-    try {
-        const respuesta = await fetch(urlUsuario + "?op=guardaryeditar", {
-            method: "POST",
-            body: datos
-        });
-
-        const resultado = await respuesta.json();
-        mostrarMensaje(resultado.message, resultado.success);
-
-        if (resultado.success) {
-            limpiarFormulario();
-            cargarUsuarios();
-        }
-    } catch (error) {
-        console.error(error);
-        mostrarMensaje("No se pudo comunicar con el servidor.", false);
-    }
-}
-
-async function editar(id) {
-    const datos = new FormData();
-    datos.append("usu_id", id);
-
-    try {
-        const respuesta = await fetch(urlUsuario + "?op=mostrar", {
-            method: "POST",
-            body: datos
-        });
-
-        const usuario = await respuesta.json();
-
-        if (!usuario.usu_id) {
-            mostrarMensaje("No se encontró el usuario.", false);
-            return;
-        }
-
-        document.getElementById("usu_id").value = usuario.usu_id;
-        document.getElementById("usu_nom").value = usuario.usu_nom;
-        document.getElementById("usu_sesion").value = usuario.usu_sesion;
-        document.getElementById("usu_clave").value = "";
-        document.getElementById("tituloFormulario").textContent = "Editar usuario";
-
-        window.scrollTo({ top: 0, behavior: "smooth" });
-    } catch (error) {
-        console.error(error);
-        mostrarMensaje("Error al consultar el usuario.", false);
-    }
-}
-
-async function eliminar(id) {
-    if (!confirm("¿Estás segura de eliminar este usuario?")) {
+    // Validaciones en el navegador (el servidor vuelve a validar)
+    if (usu_nom === "" || usu_sesion === "") {
+        errorEnModal("Complete los campos obligatorios: nombre y usuario (sesión).");
         return;
     }
 
-    const datos = new FormData();
-    datos.append("usu_id", id);
-
-    try {
-        const respuesta = await fetch(urlUsuario + "?op=eliminar", {
-            method: "POST",
-            body: datos
-        });
-
-        const resultado = await respuesta.json();
-        mostrarMensaje(resultado.message, resultado.success);
-
-        if (resultado.success) {
-            limpiarFormulario();
-            cargarUsuarios();
-        }
-    } catch (error) {
-        console.error(error);
-        mostrarMensaje("No se pudo eliminar el usuario.", false);
+    if (usu_id === "" && usu_clave === "") {
+        errorEnModal("La contraseña es obligatoria.");
+        return;
     }
-}
 
-function limpiarFormulario() {
-    document.getElementById("formUsuario").reset();
-    document.getElementById("usu_id").value = "";
-    document.getElementById("tituloFormulario").textContent = "Registrar usuario";
-    document.getElementById("mensaje").innerHTML = "";
-}
+    $("#btnGuardar").prop("disabled", true);
 
-function mostrarMensaje(mensaje, correcto) {
-    const elemento = document.getElementById("mensaje");
-    elemento.className = correcto
-        ? "alert alert-success mg-t-15"
-        : "alert alert-danger mg-t-15";
-    elemento.textContent = mensaje;
-}
+    $.ajax({
+        url: "../../controller/usuario.php?op=guardaryeditar",
+        type: "POST",
+        data: $("#usuario_form").serialize(),
+        dataType: "json"
+    }).done(function (resp) {
 
-function buscarUsuarios() {
-    const texto = document.getElementById("buscarUsuario")
-        .value.toLowerCase();
+        if (resp.status === "ok") {
+            $("#modalmantenimiento").modal("hide");
+            tabla.ajax.reload(null, false); // actualiza el listado
+            mostrarAlerta("success", resp.msg);
+        } else {
+            errorEnModal(resp.msg);
+        }
 
-    const filas = document.querySelectorAll("#tablaUsuarios tr");
-
-    filas.forEach(function(fila) {
-        const contenido = fila.textContent.toLowerCase();
-
-        fila.style.display = contenido.includes(texto)
-            ? ""
-            : "none";
+    }).fail(function (xhr) {
+        var resp = xhr.responseJSON;
+        if (xhr.status !== 401) {
+            errorEnModal(resp && resp.msg ? resp.msg : "No se pudo conectar con el servidor.");
+        }
+    }).always(function () {
+        $("#btnGuardar").prop("disabled", false);
     });
+}
+
+// Botón "Eliminar" de la tabla: pide confirmación
+function eliminar(usu_id) {
+    idParaEliminar = usu_id;
+    $("#modalconfirmar").modal("show");
+}
+
+// El usuario confirmó: eliminación lógica en el servidor
+function confirmarEliminar() {
+    if (idParaEliminar === null) {
+        return;
+    }
+
+    $("#btnConfirmarEliminar").prop("disabled", true);
+
+    $.post("../../controller/usuario.php?op=eliminar", { usu_id: idParaEliminar }, function (resp) {
+
+        $("#modalconfirmar").modal("hide");
+
+        if (resp.status === "ok") {
+            tabla.ajax.reload(null, false); // actualiza el listado
+            mostrarAlerta("success", resp.msg);
+        } else {
+            mostrarAlerta("danger", resp.msg);
+        }
+
+    }, "json").fail(function (xhr) {
+        $("#modalconfirmar").modal("hide");
+        if (xhr.status !== 401) {
+            var resp = xhr.responseJSON;
+            mostrarAlerta("danger", resp && resp.msg ? resp.msg : "No se pudo conectar con el servidor.");
+        }
+    }).always(function () {
+        idParaEliminar = null;
+        $("#btnConfirmarEliminar").prop("disabled", false);
+    });
+}
+
+// ---------- auxiliares ----------
+
+function prepararModal() {
+    $("#alertaModal").addClass("d-none").text("");
+    $("#usu_clave").attr("type", "password");
+    $("#btnVerClave i").removeClass("fa-eye-slash").addClass("fa-eye");
+}
+
+function errorEnModal(mensaje) {
+    $("#alertaModal").text(mensaje).removeClass("d-none");
+}
+
+function errorDeComunicacion(xhr) {
+    if (xhr.status !== 401) {
+        mostrarAlerta("danger", "No se pudo conectar con el servidor.");
+    }
 }

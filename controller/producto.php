@@ -1,174 +1,119 @@
-
 <?php
 
-session_start();
+require_once __DIR__ . '/../config/auth.php';
+require_once __DIR__ . '/../model/Producto.php';
 
-if (!isset($_SESSION["usu_id"])) {
-    http_response_code(401);
-    header("Content-Type: application/json; charset=utf-8");
-    echo json_encode([
-        "success" => false,
-        "message" => "Debés iniciar sesión."
-    ]);
-    exit;
-}
-
-require_once("../config/conexion.php");
-require_once("../model/Producto.php");
-
-header("Content-Type: application/json; charset=utf-8");
+// Solo usuarios con sesión iniciada
+requerir_login_ajax();
 
 $producto = new Producto();
 
-try {
+$op = isset($_GET['op']) ? $_GET['op'] : '';
 
-    $op = $_GET["op"] ?? "";
+// Las operaciones que reciben datos solo se aceptan por POST
+if (in_array($op, ['guardaryeditar', 'mostrar', 'eliminar'], true) && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    responder_json('error', 'Método no permitido.');
+}
+
+try {
 
     switch ($op) {
 
-        // LISTAR PRODUCTOS
+        // Datos para el DataTable: solo productos activos
         case "listar":
-
             $datos = $producto->get_producto();
-            $data = [];
+
+            $data = Array();
 
             foreach ($datos as $row) {
+                $sub_array = array();
 
-                $id = (int) $row["prod_id"];
-
-                $sub_array = [];
-
-                $sub_array[] = htmlspecialchars(
-                    $row["prod_nom"],
-                    ENT_QUOTES,
-                    "UTF-8"
-                );
-
-                $sub_array[] = '
-                    <button type="button"
-                        onclick="editar('.$id.')"
-                        class="btn btn-outline-primary btn-icon">
-                        <i class="fa fa-edit"></i>
-                    </button>';
-
-                $sub_array[] = '
-                    <button type="button"
-                        onclick="eliminar('.$id.')"
-                        class="btn btn-outline-danger btn-icon">
-                        <i class="fa fa-trash"></i>
-                    </button>';
+                $sub_array[] = (int)$row["prod_id"];
+                $sub_array[] = e($row["prod_nom"]);
+                $sub_array[] = formato_fecha($row["fech_crea"]);
+                $sub_array[] = formato_fecha($row["fech_modi"]);
+                $sub_array[] = '<button type="button" onClick="editar(' . (int)$row["prod_id"] . ');" class="btn btn-outline-primary btn-icon mg-r-5" title="Editar"><div class="fa fa-edit"></div></button>'
+                             . '<button type="button" onClick="eliminar(' . (int)$row["prod_id"] . ');" class="btn btn-outline-danger btn-icon" title="Eliminar"><div class="fa fa-trash"></div></button>';
 
                 $data[] = $sub_array;
             }
 
-            echo json_encode([
+            $results = array(
                 "sEcho" => 1,
                 "iTotalRecords" => count($data),
                 "iTotalDisplayRecords" => count($data),
                 "aaData" => $data
-            ]);
+            );
 
-            break;
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode($results);
 
+        break;
 
-        // REGISTRAR O ACTUALIZAR
+        // Registrar (prod_id vacío) o editar (prod_id con valor)
         case "guardaryeditar":
+            $prod_id  = (isset($_POST["prod_id"]) && $_POST["prod_id"] !== '') ? (int)$_POST["prod_id"] : 0;
+            $prod_nom = isset($_POST["prod_nom"]) ? trim($_POST["prod_nom"]) : '';
 
-            $prod_nom = trim($_POST["prod_nom"] ?? "");
-            $prod_id = $_POST["prod_id"] ?? "";
-
-            if ($prod_nom === "") {
-                echo json_encode([
-                    "success" => false,
-                    "message" => "El nombre del producto es obligatorio."
-                ]);
-                break;
+            if ($prod_nom === '') {
+                responder_json('error', 'Ingrese el nombre del producto.');
             }
 
             if (mb_strlen($prod_nom) > 150) {
-                echo json_encode([
-                    "success" => false,
-                    "message" => "El nombre no puede superar los 150 caracteres."
-                ]);
-                break;
+                responder_json('error', 'El nombre del producto no puede superar los 150 caracteres.');
             }
 
-            if ($prod_id === "") {
-
-                $resultado = $producto->insert_producto($prod_nom);
-
-                $mensaje = "Producto registrado correctamente.";
-
-            } else {
-
-                $resultado = $producto->update_producto(
-                    (int) $prod_id,
-                    $prod_nom
-                );
-
-                $mensaje = "Producto actualizado correctamente.";
+            if ($prod_id === 0) {
+                $producto->insert_producto($prod_nom);
+                responder_json('ok', 'Producto registrado correctamente.');
             }
-
-            echo json_encode([
-                "success" => (bool) $resultado,
-                "message" => $resultado
-                    ? $mensaje
-                    : "No se pudo guardar el producto."
-            ]);
-
-            break;
-
-
-        // MOSTRAR UN PRODUCTO
-        case "mostrar":
-
-            $prod_id = (int) ($_POST["prod_id"] ?? 0);
 
             $datos = $producto->get_producto_x_id($prod_id);
+            if (count($datos) === 0 || (int)$datos[0]["est"] !== 1) {
+                responder_json('error', 'El producto no existe o ya fue eliminado.');
+            }
 
-            echo json_encode($datos ?: []);
+            $producto->update_producto($prod_id, $prod_nom);
+            responder_json('ok', 'Producto actualizado correctamente.');
+        break;
 
-            break;
+        // Carga los datos del producto en el formulario de edición
+        case "mostrar":
+            $prod_id = isset($_POST["prod_id"]) ? (int)$_POST["prod_id"] : 0;
+            $datos   = $producto->get_producto_x_id($prod_id);
 
+            if (count($datos) === 0 || (int)$datos[0]["est"] !== 1) {
+                responder_json('error', 'El producto no existe o ya fue eliminado.');
+            }
 
-        // ELIMINAR PRODUCTO
-        case "eliminar":
-
-            $prod_id = (int) ($_POST["prod_id"] ?? 0);
-
-            $resultado = $producto->delete_producto($prod_id);
-
-            echo json_encode([
-                "success" => (bool) $resultado,
-                "message" => $resultado
-                    ? "Producto eliminado correctamente."
-                    : "No se pudo eliminar el producto."
+            responder_json('ok', '', [
+                'prod_id'  => (int)$datos[0]["prod_id"],
+                'prod_nom' => $datos[0]["prod_nom"],
             ]);
+        break;
 
-            break;
+        // Eliminación lógica (est = 0 y fech_elim = fecha actual)
+        case "eliminar":
+            $prod_id = isset($_POST["prod_id"]) ? (int)$_POST["prod_id"] : 0;
+            $datos   = $producto->get_producto_x_id($prod_id);
 
+            if (count($datos) === 0 || (int)$datos[0]["est"] !== 1) {
+                responder_json('error', 'El producto no existe o ya fue eliminado.');
+            }
+
+            $producto->delete_producto($prod_id);
+            responder_json('ok', 'Producto eliminado correctamente.');
+        break;
 
         default:
-
             http_response_code(400);
-
-            echo json_encode([
-                "success" => false,
-                "message" => "Operación no válida."
-            ]);
-
-            break;
+            responder_json('error', 'Operación no válida.');
     }
 
-} catch (Throwable $e) {
-
-    error_log($e->getMessage());
-
+} catch (Exception $ex) {
     http_response_code(500);
-
-    echo json_encode([
-        "success" => false,
-        "message" => "Ocurrió un error al procesar la operación."
-    ]);
+    responder_json('error', mensaje_error_servidor($ex));
 }
+
 ?>
